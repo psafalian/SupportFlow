@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-supportflow}
+      POSTGRES_USER: ${POSTGRES_USER:-supportflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-supportflow}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+      target: production
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-only}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-supportflow}:${POSTGRES_PASSWORD:-supportflow}@db:5432/${POSTGRES_DB:-supportflow}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: development
+    environment:
+      VITE_BACKEND_PROXY: http://backend:8000
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      - backend
+
+  backend-test:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      target: development
+    environment:
+      DJANGO_SECRET_KEY: test-only
+      DJANGO_DEBUG: "false"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-supportflow}:${POSTGRES_PASSWORD:-supportflow}@db:5432/${POSTGRES_DB:-supportflow}
+    command: pytest -q
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+
